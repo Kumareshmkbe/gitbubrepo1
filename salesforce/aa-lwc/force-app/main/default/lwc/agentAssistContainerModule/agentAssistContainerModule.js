@@ -145,7 +145,7 @@ export default class AgentAssistContainerModule extends LightningElement {
 
     if (this.platformService && !this.platformService.initialized) {
       this.platformService.initialized = true; // Prevent re-initialization
-      console.info("[AgentAssist] LWC_VERSION=dedup-fix-v2");
+      console.info("[AgentAssist] LWC_VERSION=dedup-fix-v3");
 
       // Get a UI Connector auth token
       this.token = await this.platformService.registerAuthToken();
@@ -171,10 +171,17 @@ export default class AgentAssistContainerModule extends LightningElement {
       // Initialize Agent Assist UI Modules events
       this.platformService.initAgentAssistEvents();
 
-      // Initialize platform-specific logic before creating UiModulesConnector
+      // Render the Agent Assist UI shell immediately so Transcript, PGKA, and
+      // Generate Summary controls are visible even before a call connects.
+      // When a call arrives, syncProfileAndInitUIModules() will either reuse
+      // this single connector (same profile) or cleanly destroy & replace it
+      // (different LOB profile) so only 1 connector is ever active.
+      this.platformService.initUIModules();
+
+      // Initialize platform-specific logic
       await this.platformService.init();
 
-      // Wait for a conversationName, sync the real LOB profile, and initialize UI Modules ONCE
+      // Wait for a conversationName, then sync profile / join active call
       if (!this.conversationName) {
         await this.waitForConversationName();
       } else {

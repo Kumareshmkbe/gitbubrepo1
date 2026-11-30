@@ -150,8 +150,11 @@ export default class BasePlatformService {
   }
 
   async syncProfileAndInitUIModules() {
-    // Fetch the actual conversationProfile from Dialogflow BEFORE creating
-    // UiModulesConnector so initUIModules() runs ONCE with the right LOB profile.
+    // Fetch the actual conversationProfile from Dialogflow. If an idle shell
+    // connector already exists:
+    //   - Same profile: reuse it (no second connector).
+    //   - Different profile (e.g. CC -> FNOL): destroy the idle connector first
+    //     and recreate ONCE with the matching profile.
     if (this._syncInProgress) {
       this.lwc.debugLog(
         "[AgentAssist] syncProfileAndInitUIModules already in progress; skipping concurrent call"
@@ -160,21 +163,33 @@ export default class BasePlatformService {
     }
     this._syncInProgress = true;
     try {
+      const previousProfile = this.lwc.conversationProfile;
+      let resolvedProfile = null;
       if (this.lwc.conversationName) {
         try {
           const conv = await this.fetchConversationDetails(
             this.lwc.conversationName
           );
           if (conv && conv.conversationProfile) {
+            resolvedProfile = conv.conversationProfile;
             this.lwc.debugLog(
-              `[AgentAssist] Synced Conversation Profile before init: ${conv.conversationProfile}`
+              `[AgentAssist] Synced Conversation Profile: ${resolvedProfile}`
             );
-            this.lwc.conversationProfile = conv.conversationProfile;
           }
         } catch (e) {}
       }
 
       if (!this.connector) {
+        if (resolvedProfile) {
+          this.lwc.conversationProfile = resolvedProfile;
+        }
+        this.initUIModules();
+      } else if (resolvedProfile && resolvedProfile !== previousProfile) {
+        this.lwc.debugLog(
+          `[AgentAssist] Switching Conversation Profile from ${previousProfile} to ${resolvedProfile}`
+        );
+        this.lwc.conversationProfile = resolvedProfile;
+        this.destroyConnector();
         this.initUIModules();
       } else {
         await this.handleConnectorInitialized();
