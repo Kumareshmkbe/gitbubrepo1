@@ -152,37 +152,59 @@ export default class BasePlatformService {
   async syncProfileAndInitUIModules() {
     // Fetch the actual conversationProfile from Dialogflow BEFORE creating
     // UiModulesConnector so initUIModules() runs ONCE with the right LOB profile.
-    if (this.lwc.conversationName) {
-      try {
-        const conv = await this.fetchConversationDetails(
-          this.lwc.conversationName
-        );
-        if (conv && conv.conversationProfile) {
-          this.lwc.debugLog(
-            `[AgentAssist] Synced Conversation Profile before init: ${conv.conversationProfile}`
-          );
-          this.lwc.conversationProfile = conv.conversationProfile;
-        }
-      } catch (e) {}
+    if (this._syncInProgress) {
+      this.lwc.debugLog(
+        "[AgentAssist] syncProfileAndInitUIModules already in progress; skipping concurrent call"
+      );
+      return;
     }
+    this._syncInProgress = true;
+    try {
+      if (this.lwc.conversationName) {
+        try {
+          const conv = await this.fetchConversationDetails(
+            this.lwc.conversationName
+          );
+          if (conv && conv.conversationProfile) {
+            this.lwc.debugLog(
+              `[AgentAssist] Synced Conversation Profile before init: ${conv.conversationProfile}`
+            );
+            this.lwc.conversationProfile = conv.conversationProfile;
+          }
+        } catch (e) {}
+      }
 
-    if (!this.connector) {
-      this.initUIModules();
-    } else {
-      await this.handleConnectorInitialized();
+      if (!this.connector) {
+        this.initUIModules();
+      } else {
+        await this.handleConnectorInitialized();
+      }
+    } finally {
+      this._syncInProgress = false;
     }
   }
 
   destroyConnector() {
     if (this.connector) {
+      console.info(
+        "[AgentAssist] Destroying previous UiModulesConnector instance"
+      );
       try {
+        const socketIoConn =
+          typeof this.connector.getConnector === "function"
+            ? this.connector.getConnector("SocketIo")
+            : null;
+        if (socketIoConn && typeof socketIoConn.destroy === "function") {
+          socketIoConn.destroy();
+        }
         if (typeof this.connector.disconnect === "function") {
           this.connector.disconnect();
         }
         const sock =
+          socketIoConn?.getSocket?.() ||
+          socketIoConn?.socket ||
           this.connector.socket ||
-          this.connector._socket ||
-          this.connector.eventBasedConnector?.socket;
+          this.connector._socket;
         if (sock && typeof sock.disconnect === "function") {
           sock.disconnect();
         }
@@ -194,6 +216,9 @@ export default class BasePlatformService {
 
   initUIModules() {
     this.lwc.debugLog("initUIModules called");
+    if (this.connector) {
+      this.destroyConnector();
+    }
 
     // Create Transcript UI Module.
     if (this.lwc.showTranscript) {
