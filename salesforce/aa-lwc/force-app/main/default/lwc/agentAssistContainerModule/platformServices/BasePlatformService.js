@@ -43,7 +43,8 @@ export default class BasePlatformService {
   }
 
   teardown() {
-    // Base teardown logic, can be overridden by subclasses
+    // Clean up active UiModulesConnector / Socket.IO client on unmount
+    this.destroyConnector();
   }
 
   ////////////////////////////////////////////////////////////////////////////
@@ -146,6 +147,49 @@ export default class BasePlatformService {
         `Failed to dynamically verify token expiration: ${err.message}.`
       );
     }
+  }
+
+  async syncProfileAndInitUIModules() {
+    // Fetch the actual conversationProfile from Dialogflow BEFORE creating
+    // UiModulesConnector so initUIModules() runs ONCE with the right LOB profile.
+    if (this.lwc.conversationName) {
+      try {
+        const conv = await this.fetchConversationDetails(
+          this.lwc.conversationName
+        );
+        if (conv && conv.conversationProfile) {
+          this.lwc.debugLog(
+            `[AgentAssist] Synced Conversation Profile before init: ${conv.conversationProfile}`
+          );
+          this.lwc.conversationProfile = conv.conversationProfile;
+        }
+      } catch (e) {}
+    }
+
+    if (!this.connector) {
+      this.initUIModules();
+    } else {
+      await this.handleConnectorInitialized();
+    }
+  }
+
+  destroyConnector() {
+    if (this.connector) {
+      try {
+        if (typeof this.connector.disconnect === "function") {
+          this.connector.disconnect();
+        }
+        const sock =
+          this.connector.socket ||
+          this.connector._socket ||
+          this.connector.eventBasedConnector?.socket;
+        if (sock && typeof sock.disconnect === "function") {
+          sock.disconnect();
+        }
+      } catch (e) {}
+      this.connector = null;
+    }
+    this._activeJoinedConversation = null;
   }
 
   initUIModules() {
@@ -326,9 +370,18 @@ export default class BasePlatformService {
           `[AgentAssist] Switching Conversation Profile dynamically from ${this.lwc.conversationProfile} to ${conv.conversationProfile}`
         );
         this.lwc.conversationProfile = conv.conversationProfile;
+        this._activeJoinedConversation = null;
+        this.destroyConnector();
         this.initUIModules();
+        return;
       }
     } catch (e) {}
+
+    // Prevent duplicate join-conversation dispatches for the same active call
+    if (this._activeJoinedConversation === this.lwc.conversationName) {
+      return;
+    }
+    this._activeJoinedConversation = this.lwc.conversationName;
 
     // Set the active conversation for UIM on connector initialization.
     dispatchAgentAssistEvent(

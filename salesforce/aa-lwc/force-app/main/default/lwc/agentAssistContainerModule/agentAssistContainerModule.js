@@ -167,20 +167,17 @@ export default class AgentAssistContainerModule extends LightningElement {
       // Optionally, Log Agent Assist events
       if (this.debugMode) this.platformService.initEventDragnet();
 
-      // Initialize Agent Assist UI Modules
+      // Initialize Agent Assist UI Modules events
       this.platformService.initAgentAssistEvents();
 
-      // Render UI Modules shell immediately
-      this.platformService.initUIModules();
-
-      // Initialize platform-specific logic
+      // Initialize platform-specific logic before creating UiModulesConnector
       await this.platformService.init();
 
-      // Wait for a conversationName before initializing UI Modules
+      // Wait for a conversationName, sync the real LOB profile, and initialize UI Modules ONCE
       if (!this.conversationName) {
         await this.waitForConversationName();
       } else {
-        this.platformService.initUIModules();
+        await this.platformService.syncProfileAndInitUIModules();
       }
 
       // For demo and testing purposes - read more:
@@ -211,14 +208,14 @@ export default class AgentAssistContainerModule extends LightningElement {
   async waitForConversationName() {
     this.debugLog(`waiting for a conversationName to init UI Modules...`);
     return new Promise((resolve) => {
-      this.conversationNamePollingInterval = setInterval(() => {
+      this.conversationNamePollingInterval = setInterval(async () => {
         if (this.conversationName) {
           clearInterval(this.conversationNamePollingInterval);
           this.conversationNamePollingInterval = null;
           this.debugLog(`this.conversationId: ${this.conversationId}`);
           this.debugLog(`this.conversationName: ${this.conversationName}`);
           if (this.platformService) {
-            this.platformService.initUIModules();
+            await this.platformService.syncProfileAndInitUIModules();
           }
           resolve();
         }
@@ -281,8 +278,6 @@ export default class AgentAssistContainerModule extends LightningElement {
     this.debugLog(`this.conversationProfile - ${this.conversationProfile}`);
     this.debugLog(`this.channel - ${this.channel}`);
     this.debugLog(`this.platform - ${this.platform}`);
-    this.debugLog(`this.consumerKey - ${this.consumerKey}`);
-    this.debugLog(`this.consumerSecret - ${this.consumerSecret}`);
   }
 
   @api

@@ -475,11 +475,12 @@ export default class GenesysCloudPlatformService extends BasePlatformService {
               "Conversation already completed; waiting for new call."
             );
           }
+          this._activeJoinedConversation = null;
           this.lwc.conversationName = conversationName;
           this.lwc.debugLog(
             `Found active conversationName: ${this.lwc.conversationName}. Activating UI Modules.`
           );
-          await this.handleConnectorInitialized();
+          await this.syncProfileAndInitUIModules();
           this.startNextCallWatcher(conversationIntegrationKey);
           return;
         } else {
