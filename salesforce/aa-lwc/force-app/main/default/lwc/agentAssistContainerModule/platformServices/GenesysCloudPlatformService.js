@@ -394,7 +394,7 @@ export default class GenesysCloudPlatformService extends BasePlatformService {
 
   async pollForConversationNameByIntegrationKey(
     conversationIntegrationKey,
-    { initialDelay = 1000, maxDelay = 10000, requestTimeoutMs = 9900 } = {}
+    { initialDelay = 1000, maxDelay = 2000, requestTimeoutMs = 9900 } = {}
   ) {
     if (this.pollingTimeout) {
       clearTimeout(this.pollingTimeout);
@@ -429,26 +429,24 @@ export default class GenesysCloudPlatformService extends BasePlatformService {
           return;
         }
 
-        // 2. Periodically query Salesforce Task via Apex for newly popped interactions
-        if (attempt % 2 === 0) {
-          const apexId = await getLatestInteractionId({
-            recordId: this.lwc.recordId
-          });
-          if (
-            apexId &&
-            isValidId(apexId) &&
-            apexId.trim() !== conversationIntegrationKey
-          ) {
-            this.lwc.debugLog(
-              `[AgentAssist] Discovered new interaction ID from Salesforce Task: ${apexId.trim()}`
-            );
-            this.genesysConversationId = apexId.trim();
-            setCachedConversationId(this.genesysConversationId);
-            this.pollForConversationNameByIntegrationKey(
-              this.genesysConversationId
-            );
-            return;
-          }
+        // 2. Query Salesforce Task via Apex on every poll attempt for fast new-call discovery
+        const apexId = await getLatestInteractionId({
+          recordId: this.lwc.recordId
+        });
+        if (
+          apexId &&
+          isValidId(apexId) &&
+          apexId.trim() !== conversationIntegrationKey
+        ) {
+          this.lwc.debugLog(
+            `[AgentAssist] Discovered new interaction ID from Salesforce Task: ${apexId.trim()}`
+          );
+          this.genesysConversationId = apexId.trim();
+          setCachedConversationId(this.genesysConversationId);
+          this.pollForConversationNameByIntegrationKey(
+            this.genesysConversationId
+          );
+          return;
         }
       } catch (e) {}
 

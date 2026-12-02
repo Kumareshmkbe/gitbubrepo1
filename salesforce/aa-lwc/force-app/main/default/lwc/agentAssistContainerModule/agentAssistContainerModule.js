@@ -145,7 +145,7 @@ export default class AgentAssistContainerModule extends LightningElement {
 
     if (this.platformService && !this.platformService.initialized) {
       this.platformService.initialized = true; // Prevent re-initialization
-      console.info("[AgentAssist] LWC_VERSION=dedup-fix-v3");
+      console.info("[AgentAssist] LWC_VERSION=dedup-fix-v4");
 
       // Get a UI Connector auth token
       this.token = await this.platformService.registerAuthToken();

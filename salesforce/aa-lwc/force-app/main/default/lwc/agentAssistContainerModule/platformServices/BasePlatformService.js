@@ -368,6 +368,68 @@ export default class BasePlatformService {
       (event) => this.handleDarkModeToggled(event),
       { namespace: this.lwc.recordId }
     );
+    addAgentAssistEventListener(
+      "conversation-initialized",
+      (event) => {
+        const convName =
+          event?.detail?.conversation?.name || this.lwc.conversationName;
+        if (convName) {
+          this.hydrateMissedMessages(convName);
+          // Second pass after 1.5s to catch any utterance mid-finalization during join
+          setTimeout(() => {
+            if (this.lwc.conversationName === convName) {
+              this.hydrateMissedMessages(convName);
+            }
+          }, 1500);
+        }
+      },
+      { namespace: this.lwc.recordId }
+    );
+  }
+
+  async hydrateMissedMessages(conversationName = this.lwc.conversationName) {
+    if (!conversationName || !this.lwc.token) return;
+    try {
+      const res = await fetch(
+        `${this.lwc.endpoint}/${DIALOGFLOW_API_VERSION}/${conversationName}/messages`,
+        this.createRequestOptions("GET")
+      );
+      if (!res || !res.ok) return;
+      const data = await res.json();
+      const rawMessages = Array.isArray(data?.messages) ? data.messages : [];
+      if (!rawMessages.length) return;
+
+      // Dialogflow ListMessages returns newest-first; sort chronologically by createTime
+      const ordered = rawMessages.slice().sort((a, b) => {
+        const ta = a.createTime ? Date.parse(a.createTime) : 0;
+        const tb = b.createTime ? Date.parse(b.createTime) : 0;
+        return ta - tb;
+      });
+
+      let hydratedCount = 0;
+      for (const msg of ordered) {
+        if (!msg || !msg.name || !msg.content) continue;
+        if (
+          typeof msg.content === "string" &&
+          msg.content.startsWith("[CONTEXT FOR SUMMARIZATION ONLY:")
+        ) {
+          continue;
+        }
+        dispatchAgentAssistEvent(
+          "new-message-received",
+          { detail: msg },
+          { namespace: this.lwc.recordId }
+        );
+        hydratedCount++;
+      }
+      this.lwc.debugLog(
+        `[AgentAssist] Hydrated ${hydratedCount} persisted transcript message(s) via ListMessages`
+      );
+    } catch (e) {
+      this.lwc.debugLog(
+        `[AgentAssist] hydrateMissedMessages error: ${e?.message || e}`
+      );
+    }
   }
 
   async handleConnectorInitialized() {
